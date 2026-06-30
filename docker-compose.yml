@@ -1,0 +1,199 @@
+services:
+  peer0:
+    build: .
+    container_name: tp02-peer0
+    environment:
+      PEER_ID: peer0
+      PEER_INDEX: 0
+      NEXT_PEER_URL: http://peer1:8000
+      CLUSTER_SIZE: 5
+      INITIAL_TOKEN_HOLDER: "true"
+      RESOURCE_LOG_PATH: /logs/resource.log
+      CLIENT_LOG_PATH: /logs/clients.log
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./logs:/logs
+    networks:
+      - token-ring-net
+
+  peer1:
+    build: .
+    container_name: tp02-peer1
+    environment:
+      PEER_ID: peer1
+      PEER_INDEX: 1
+      NEXT_PEER_URL: http://peer2:8000
+      CLUSTER_SIZE: 5
+      INITIAL_TOKEN_HOLDER: "false"
+      RESOURCE_LOG_PATH: /logs/resource.log
+      CLIENT_LOG_PATH: /logs/clients.log
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./logs:/logs
+    networks:
+      - token-ring-net
+
+  peer2:
+    build: .
+    container_name: tp02-peer2
+    environment:
+      PEER_ID: peer2
+      PEER_INDEX: 2
+      NEXT_PEER_URL: http://peer3:8000
+      CLUSTER_SIZE: 5
+      INITIAL_TOKEN_HOLDER: "false"
+      RESOURCE_LOG_PATH: /logs/resource.log
+      CLIENT_LOG_PATH: /logs/clients.log
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./logs:/logs
+    networks:
+      - token-ring-net
+
+  peer3:
+    build: .
+    container_name: tp02-peer3
+    environment:
+      PEER_ID: peer3
+      PEER_INDEX: 3
+      NEXT_PEER_URL: http://peer4:8000
+      CLUSTER_SIZE: 5
+      INITIAL_TOKEN_HOLDER: "false"
+      RESOURCE_LOG_PATH: /logs/resource.log
+      CLIENT_LOG_PATH: /logs/clients.log
+    ports:
+      - "8003:8000"
+    volumes:
+      - ./logs:/logs
+    networks:
+      - token-ring-net
+
+  peer4:
+    build: .
+    container_name: tp02-peer4
+    environment:
+      PEER_ID: peer4
+      PEER_INDEX: 4
+      NEXT_PEER_URL: http://peer0:8000
+      CLUSTER_SIZE: 5
+      INITIAL_TOKEN_HOLDER: "false"
+      RESOURCE_LOG_PATH: /logs/resource.log
+      CLIENT_LOG_PATH: /logs/clients.log
+    ports:
+      - "8004:8000"
+    volumes:
+      - ./logs:/logs
+    networks:
+      - token-ring-net
+
+  client0:
+    build: .
+    container_name: tp02-client0
+    command: python -m app.client
+    environment:
+      CLIENT_ID: client0
+      PEER_URL: http://peer0:8000
+      MIN_REQUESTS: 10
+      MAX_REQUESTS: 50
+      CLIENT_LOG_PATH: /logs/clients.log
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - peer0
+      - peer1
+      - peer2
+      - peer3
+      - peer4
+    networks:
+      - token-ring-net
+
+  client1:
+    build: .
+    container_name: tp02-client1
+    command: python -m app.client
+    environment:
+      CLIENT_ID: client1
+      PEER_URL: http://peer1:8000
+      MIN_REQUESTS: 10
+      MAX_REQUESTS: 50
+      CLIENT_LOG_PATH: /logs/clients.log
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - peer0
+      - peer1
+      - peer2
+      - peer3
+      - peer4
+    networks:
+      - token-ring-net
+
+  client2:
+    build: .
+    container_name: tp02-client2
+    command: python -m app.client
+    environment:
+      CLIENT_ID: client2
+      PEER_URL: http://peer2:8000
+      MIN_REQUESTS: 10
+      MAX_REQUESTS: 50
+      CLIENT_LOG_PATH: /logs/clients.log
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - peer0
+      - peer1
+      - peer2
+      - peer3
+      - peer4
+    networks:
+      - token-ring-net
+
+  client3:
+    build: .
+    container_name: tp02-client3
+    command: python -m app.client
+    environment:
+      CLIENT_ID: client3
+      PEER_URL: http://peer3:8000
+      MIN_REQUESTS: 10
+      MAX_REQUESTS: 50
+      CLIENT_LOG_PATH: /logs/clients.log
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - peer0
+      - peer1
+      - peer2
+      - peer3
+      - peer4
+    networks:
+      - token-ring-net
+
+  client4:
+    build: .
+    container_name: tp02-client4
+    command: python -m app.client
+    environment:
+      CLIENT_ID: client4
+      PEER_URL: http://peer4:8000
+      MIN_REQUESTS: 10
+      MAX_REQUESTS: 50
+      CLIENT_LOG_PATH: /logs/clients.log
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - peer0
+      - peer1
+      - peer2
+      - peer3
+      - peer4
+    networks:
+      - token-ring-net
+
+networks:
+  token-ring-net:
+    driver: bridge
