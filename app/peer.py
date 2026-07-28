@@ -13,6 +13,10 @@ from app.common import (
     PEER_ID,
     PEER_INDEX,
     RESOURCE_LOG_PATH,
+    TP_MODE,
+    STORE_URLS,
+    STORE_WRITE_QUORUM,
+    STORE_TIMEOUT_SECONDS,
     append_json_log,
     build_request,
     current_millis,
@@ -63,7 +67,8 @@ async def receive_client_request(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     client_id = payload.get("client_id")
     request_id = payload.get("request_id")
-    client_timestamp = payload.get("client_timestamp", payload.get("timestamp"))
+    client_timestamp = payload.get(
+        "client_timestamp", payload.get("timestamp"))
 
     if not client_id or not request_id or client_timestamp is None:
         raise HTTPException(
@@ -140,7 +145,8 @@ async def receive_token(payload: Dict[str, Any]) -> Dict[str, Any]:
     if token is None:
         raise HTTPException(status_code=400, detail="Token não informado.")
 
-    asyncio.create_task(process_token(token=token, from_peer=from_peer, local_start=False))
+    asyncio.create_task(process_token(
+        token=token, from_peer=from_peer, local_start=False))
 
     return {
         "status": "TOKEN_ACCEPTED",
@@ -195,7 +201,8 @@ async def process_token(
         if current_slot is not None and current_slot.get("peer_id") == PEER_ID:
             request_in_token_id = current_slot["request_id"]
 
-            inserted_round = int(current_slot.get("inserted_token_round", token["round"]))
+            inserted_round = int(current_slot.get(
+                "inserted_token_round", token["round"]))
             completed_full_ring = int(token["round"]) > inserted_round
 
             if completed_full_ring:
@@ -274,11 +281,183 @@ async def process_token(
     await pass_token(token)
 
 
+async def write_to_cluster_store(request: Dict[str, Any]) -> Dict[str, Any]:
+    if not STORE_URLS:
+        raise RuntimeError("TP_MODE=tp3, mas STORE_URLS não foi configurado.")
+
+    write_payload = {
+        "resource": "R",
+        "operation": "write",
+        "request_id": request["request_id"],
+        "client_id": request["client_id"],
+        "client_timestamp": request["client_timestamp"],
+        "cluster_received_timestamp": request["cluster_received_timestamp"],
+        "peer_id": PEER_ID,
+        "peer_index": PEER_INDEX,
+        "version": request.get("cluster_received_timestamp", current_millis()),
+        "created_at": now_iso(),
+    }
+
+    store_urls = list(STORE_URLS)
+    random.shuffle(store_urls)
+
+    append_json_log(
+        RESOURCE_LOG_PATH,
+        "STORE_WRITE_ATTEMPT",
+        {
+            "peer_id": PEER_ID,
+            "peer_index": PEER_INDEX,
+            "request_id": request["request_id"],
+            "client_id": request["client_id"],
+            "store_urls": store_urls,
+            "required_quorum": STORE_WRITE_QUORUM,
+        },
+    )
+
+    acks = []
+    failures = []
+
+    async with httpx.AsyncClient(timeout=STORE_TIMEOUT_SECONDS) as client:
+        tasks = []
+
+        for store_url in store_urls:
+            tasks.append(
+                client.post(f"{store_url}/write", json=write_payload)
+            )
+
+        responses = await asyncio.gather(*tasks, return_exceptions=True)
+
+    for store_url, response in zip(store_urls, responses):
+        if isinstance(response, Exception):
+            failures.append(
+                {
+                    "store_url": store_url,
+                    "error": str(response),
+                }
+            )
+
+            append_json_log(
+                RESOURCE_LOG_PATH,
+                "STORE_WRITE_FAILED",
+                {
+                    "peer_id": PEER_ID,
+                    "peer_index": PEER_INDEX,
+                    "request_id": request["request_id"],
+                    "client_id": request["client_id"],
+                    "store_url": store_url,
+                    "error": str(response),
+                },
+            )
+
+            continue
+
+        try:
+            response.raise_for_status()
+            data = response.json()
+
+            if data.get("status") == "ACK":
+                acks.append(
+                    {
+                        "store_url": store_url,
+                        "store_id": data.get("store_id"),
+                    }
+                )
+
+                append_json_log(
+                    RESOURCE_LOG_PATH,
+                    "STORE_ACK",
+                    {
+                        "peer_id": PEER_ID,
+                        "peer_index": PEER_INDEX,
+                        "request_id": request["request_id"],
+                        "client_id": request["client_id"],
+                        "store_url": store_url,
+                        "store_id": data.get("store_id"),
+                    },
+                )
+            else:
+                failures.append(
+                    {
+                        "store_url": store_url,
+                        "error": f"Resposta sem ACK: {data}",
+                    }
+                )
+
+        except Exception as exc:
+            failures.append(
+                {
+                    "store_url": store_url,
+                    "error": str(exc),
+                }
+            )
+
+            append_json_log(
+                RESOURCE_LOG_PATH,
+                "STORE_WRITE_FAILED",
+                {
+                    "peer_id": PEER_ID,
+                    "peer_index": PEER_INDEX,
+                    "request_id": request["request_id"],
+                    "client_id": request["client_id"],
+                    "store_url": store_url,
+                    "error": str(exc),
+                },
+            )
+
+    quorum_reached = len(acks) >= STORE_WRITE_QUORUM
+
+    if quorum_reached:
+        append_json_log(
+            RESOURCE_LOG_PATH,
+            "STORE_QUORUM_COMMIT",
+            {
+                "peer_id": PEER_ID,
+                "peer_index": PEER_INDEX,
+                "request_id": request["request_id"],
+                "client_id": request["client_id"],
+                "acks": len(acks),
+                "required_quorum": STORE_WRITE_QUORUM,
+                "ack_stores": acks,
+                "failures": failures,
+            },
+        )
+
+        return {
+            "status": "COMMITTED",
+            "acks": acks,
+            "failures": failures,
+            "required_quorum": STORE_WRITE_QUORUM,
+        }
+
+    append_json_log(
+        RESOURCE_LOG_PATH,
+        "STORE_QUORUM_FAILED",
+        {
+            "peer_id": PEER_ID,
+            "peer_index": PEER_INDEX,
+            "request_id": request["request_id"],
+            "client_id": request["client_id"],
+            "acks": len(acks),
+            "required_quorum": STORE_WRITE_QUORUM,
+            "ack_stores": acks,
+            "failures": failures,
+        },
+    )
+
+    return {
+        "status": "ABORTED",
+        "acks": acks,
+        "failures": failures,
+        "required_quorum": STORE_WRITE_QUORUM,
+    }
+
+
 async def enter_critical_section(request: Dict[str, Any]) -> None:
     """
-    Simula o acesso de escrita ao recurso R.
+    Executa a seção crítica.
 
-    A seção crítica dura entre 0.2 e 1 segundo, conforme o enunciado.
+    No TP2, o acesso ao recurso R é hipotético e simulado por sleep.
+    No TP3, o acesso ao recurso R ocorre no Cluster Store, com replicação por quórum.
     """
     request_id = request["request_id"]
 
@@ -291,23 +470,67 @@ async def enter_critical_section(request: Dict[str, Any]) -> None:
             "client_id": request["client_id"],
             "request_id": request_id,
             "client_timestamp": request["client_timestamp"],
+            "tp_mode": TP_MODE,
         },
     )
 
-    await asyncio.sleep(random.uniform(0.2, 1.0))
+    store_result = None
 
-    append_json_log(
-        RESOURCE_LOG_PATH,
-        "WRITE_R",
-        {
-            "peer_id": PEER_ID,
-            "peer_index": PEER_INDEX,
-            "client_id": request["client_id"],
-            "request_id": request_id,
-            "resource": "R",
-            "operation": "write",
-        },
-    )
+    if TP_MODE == "tp3":
+        store_result = await write_to_cluster_store(request)
+
+        if store_result["status"] == "COMMITTED":
+            append_json_log(
+                RESOURCE_LOG_PATH,
+                "WRITE_R",
+                {
+                    "peer_id": PEER_ID,
+                    "peer_index": PEER_INDEX,
+                    "client_id": request["client_id"],
+                    "request_id": request_id,
+                    "resource": "R",
+                    "operation": "write",
+                    "tp_mode": TP_MODE,
+                    "acks": len(store_result["acks"]),
+                    "required_quorum": store_result["required_quorum"],
+                },
+            )
+        else:
+            append_json_log(
+                RESOURCE_LOG_PATH,
+                "WRITE_R_ABORTED",
+                {
+                    "peer_id": PEER_ID,
+                    "peer_index": PEER_INDEX,
+                    "client_id": request["client_id"],
+                    "request_id": request_id,
+                    "resource": "R",
+                    "operation": "write",
+                    "tp_mode": TP_MODE,
+                    "acks": len(store_result["acks"]),
+                    "required_quorum": store_result["required_quorum"],
+                    "failures": store_result["failures"],
+                },
+            )
+
+    else:
+        # Comportamento original do TP2:
+        # recurso R hipotético e sleep local entre 0.2 e 1 segundo.
+        await asyncio.sleep(random.uniform(0.2, 1.0))
+
+        append_json_log(
+            RESOURCE_LOG_PATH,
+            "WRITE_R",
+            {
+                "peer_id": PEER_ID,
+                "peer_index": PEER_INDEX,
+                "client_id": request["client_id"],
+                "request_id": request_id,
+                "resource": "R",
+                "operation": "write",
+                "tp_mode": TP_MODE,
+            },
+        )
 
     append_json_log(
         RESOURCE_LOG_PATH,
@@ -317,16 +540,24 @@ async def enter_critical_section(request: Dict[str, Any]) -> None:
             "peer_index": PEER_INDEX,
             "client_id": request["client_id"],
             "request_id": request_id,
+            "tp_mode": TP_MODE,
         },
     )
 
+    final_status = "COMMITTED"
+
+    if store_result is not None:
+        final_status = store_result["status"]
+
     result = {
-        "status": "COMMITTED",
+        "status": final_status,
         "peer_id": PEER_ID,
         "peer_index": PEER_INDEX,
         "client_id": request["client_id"],
         "request_id": request_id,
         "committed_at": now_iso(),
+        "tp_mode": TP_MODE,
+        "store_result": store_result,
     }
 
     async with state_lock:
@@ -338,12 +569,14 @@ async def enter_critical_section(request: Dict[str, Any]) -> None:
 
     append_json_log(
         RESOURCE_LOG_PATH,
-        "COMMITTED_SENT_TO_CLIENT",
+        "COMMITTED_SENT_TO_CLIENT" if final_status == "COMMITTED" else "ABORTED_SENT_TO_CLIENT",
         {
             "peer_id": PEER_ID,
             "peer_index": PEER_INDEX,
             "client_id": request["client_id"],
             "request_id": request_id,
+            "status": final_status,
+            "tp_mode": TP_MODE,
         },
     )
 

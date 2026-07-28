@@ -17,6 +17,18 @@ INITIAL_TOKEN_HOLDER = os.getenv("INITIAL_TOKEN_HOLDER", "false").lower() == "tr
 RESOURCE_LOG_PATH = os.getenv("RESOURCE_LOG_PATH", "/logs/resource.log")
 CLIENT_LOG_PATH = os.getenv("CLIENT_LOG_PATH", "/logs/clients.log")
 
+TP_MODE = os.getenv("TP_MODE", "tp2")
+
+STORE_URLS = [
+    url.strip()
+    for url in os.getenv("STORE_URLS", "").split(",")
+    if url.strip()
+]
+
+STORE_WRITE_QUORUM = int(os.getenv("STORE_WRITE_QUORUM", "2"))
+STORE_TIMEOUT_SECONDS = float(os.getenv("STORE_TIMEOUT_SECONDS", "2.0"))
+STORE_LOG_PATH = os.getenv("STORE_LOG_PATH", "/logs/store.log")
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()

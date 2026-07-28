@@ -1,0 +1,290 @@
+services:
+  store0:
+    build: .
+    container_name: tp03-store0
+    command: uvicorn app.store:app --host 0.0.0.0 --port 8000
+    environment:
+      STORE_ID: store0
+      STORE_INDEX: 0
+      STORE_DATA_PATH: /store_data/store0.json
+      STORE_LOG_PATH: /logs/store.log
+    ports:
+      - "8010:8000"
+    volumes:
+      - ./logs:/logs
+      - ./store_data:/store_data
+    networks:
+      - token-ring-net
+
+  store1:
+    build: .
+    container_name: tp03-store1
+    command: uvicorn app.store:app --host 0.0.0.0 --port 8000
+    environment:
+      STORE_ID: store1
+      STORE_INDEX: 1
+      STORE_DATA_PATH: /store_data/store1.json
+      STORE_LOG_PATH: /logs/store.log
+    ports:
+      - "8011:8000"
+    volumes:
+      - ./logs:/logs
+      - ./store_data:/store_data
+    networks:
+      - token-ring-net
+
+  store2:
+    build: .
+    container_name: tp03-store2
+    command: uvicorn app.store:app --host 0.0.0.0 --port 8000
+    environment:
+      STORE_ID: store2
+      STORE_INDEX: 2
+      STORE_DATA_PATH: /store_data/store2.json
+      STORE_LOG_PATH: /logs/store.log
+    ports:
+      - "8012:8000"
+    volumes:
+      - ./logs:/logs
+      - ./store_data:/store_data
+    networks:
+      - token-ring-net
+
+  peer0:
+    build: .
+    container_name: tp03-peer0
+    environment:
+      PEER_ID: peer0
+      PEER_INDEX: 0
+      NEXT_PEER_URL: http://peer1:8000
+      CLUSTER_SIZE: 5
+      INITIAL_TOKEN_HOLDER: "true"
+      RESOURCE_LOG_PATH: /logs/resource.log
+      CLIENT_LOG_PATH: /logs/clients.log
+      TP_MODE: tp3
+      STORE_URLS: http://store0:8000,http://store1:8000,http://store2:8000
+      STORE_WRITE_QUORUM: 2
+      STORE_TIMEOUT_SECONDS: 2.0
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - store0
+      - store1
+      - store2
+    networks:
+      - token-ring-net
+
+  peer1:
+    build: .
+    container_name: tp03-peer1
+    environment:
+      PEER_ID: peer1
+      PEER_INDEX: 1
+      NEXT_PEER_URL: http://peer2:8000
+      CLUSTER_SIZE: 5
+      INITIAL_TOKEN_HOLDER: "false"
+      RESOURCE_LOG_PATH: /logs/resource.log
+      CLIENT_LOG_PATH: /logs/clients.log
+      TP_MODE: tp3
+      STORE_URLS: http://store0:8000,http://store1:8000,http://store2:8000
+      STORE_WRITE_QUORUM: 2
+      STORE_TIMEOUT_SECONDS: 2.0
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - store0
+      - store1
+      - store2
+    networks:
+      - token-ring-net
+
+  peer2:
+    build: .
+    container_name: tp03-peer2
+    environment:
+      PEER_ID: peer2
+      PEER_INDEX: 2
+      NEXT_PEER_URL: http://peer3:8000
+      CLUSTER_SIZE: 5
+      INITIAL_TOKEN_HOLDER: "false"
+      RESOURCE_LOG_PATH: /logs/resource.log
+      CLIENT_LOG_PATH: /logs/clients.log
+      TP_MODE: tp3
+      STORE_URLS: http://store0:8000,http://store1:8000,http://store2:8000
+      STORE_WRITE_QUORUM: 2
+      STORE_TIMEOUT_SECONDS: 2.0
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - store0
+      - store1
+      - store2
+    networks:
+      - token-ring-net
+
+  peer3:
+    build: .
+    container_name: tp03-peer3
+    environment:
+      PEER_ID: peer3
+      PEER_INDEX: 3
+      NEXT_PEER_URL: http://peer4:8000
+      CLUSTER_SIZE: 5
+      INITIAL_TOKEN_HOLDER: "false"
+      RESOURCE_LOG_PATH: /logs/resource.log
+      CLIENT_LOG_PATH: /logs/clients.log
+      TP_MODE: tp3
+      STORE_URLS: http://store0:8000,http://store1:8000,http://store2:8000
+      STORE_WRITE_QUORUM: 2
+      STORE_TIMEOUT_SECONDS: 2.0
+    ports:
+      - "8003:8000"
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - store0
+      - store1
+      - store2
+    networks:
+      - token-ring-net
+
+  peer4:
+    build: .
+    container_name: tp03-peer4
+    environment:
+      PEER_ID: peer4
+      PEER_INDEX: 4
+      NEXT_PEER_URL: http://peer0:8000
+      CLUSTER_SIZE: 5
+      INITIAL_TOKEN_HOLDER: "false"
+      RESOURCE_LOG_PATH: /logs/resource.log
+      CLIENT_LOG_PATH: /logs/clients.log
+      TP_MODE: tp3
+      STORE_URLS: http://store0:8000,http://store1:8000,http://store2:8000
+      STORE_WRITE_QUORUM: 2
+      STORE_TIMEOUT_SECONDS: 2.0
+    ports:
+      - "8004:8000"
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - store0
+      - store1
+      - store2
+    networks:
+      - token-ring-net
+
+  client0:
+    build: .
+    container_name: tp03-client0
+    command: python -m app.client
+    environment:
+      CLIENT_ID: client0
+      PEER_URL: http://peer0:8000
+      MIN_REQUESTS: 10
+      MAX_REQUESTS: 50
+      CLIENT_LOG_PATH: /logs/clients.log
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - peer0
+      - peer1
+      - peer2
+      - peer3
+      - peer4
+    networks:
+      - token-ring-net
+
+  client1:
+    build: .
+    container_name: tp03-client1
+    command: python -m app.client
+    environment:
+      CLIENT_ID: client1
+      PEER_URL: http://peer1:8000
+      MIN_REQUESTS: 10
+      MAX_REQUESTS: 50
+      CLIENT_LOG_PATH: /logs/clients.log
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - peer0
+      - peer1
+      - peer2
+      - peer3
+      - peer4
+    networks:
+      - token-ring-net
+
+  client2:
+    build: .
+    container_name: tp03-client2
+    command: python -m app.client
+    environment:
+      CLIENT_ID: client2
+      PEER_URL: http://peer2:8000
+      MIN_REQUESTS: 10
+      MAX_REQUESTS: 50
+      CLIENT_LOG_PATH: /logs/clients.log
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - peer0
+      - peer1
+      - peer2
+      - peer3
+      - peer4
+    networks:
+      - token-ring-net
+
+  client3:
+    build: .
+    container_name: tp03-client3
+    command: python -m app.client
+    environment:
+      CLIENT_ID: client3
+      PEER_URL: http://peer3:8000
+      MIN_REQUESTS: 10
+      MAX_REQUESTS: 50
+      CLIENT_LOG_PATH: /logs/clients.log
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - peer0
+      - peer1
+      - peer2
+      - peer3
+      - peer4
+    networks:
+      - token-ring-net
+
+  client4:
+    build: .
+    container_name: tp03-client4
+    command: python -m app.client
+    environment:
+      CLIENT_ID: client4
+      PEER_URL: http://peer4:8000
+      MIN_REQUESTS: 10
+      MAX_REQUESTS: 50
+      CLIENT_LOG_PATH: /logs/clients.log
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - peer0
+      - peer1
+      - peer2
+      - peer3
+      - peer4
+    networks:
+      - token-ring-net
+
+networks:
+  token-ring-net:
+    driver: bridge
